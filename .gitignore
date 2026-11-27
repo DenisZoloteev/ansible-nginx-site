@@ -1,0 +1,8 @@
+inventory.ini
+*.retry
+*.log
+.env
+.ssh/
+*.pem
+*.key
+__pycache__/

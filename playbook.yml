@@ -1,0 +1,77 @@
+---
+- name: Настраиваемый учебный сайт Nginx
+  hosts: web
+  become: true
+  gather_facts: true
+
+  vars:
+    app_name: "Мой учебный сайт"
+    root_dir: "/var/www/demo-site"
+    nginx_port: 8080
+
+  tasks:
+    - name: Проверить ОС и значения переменных
+      ansible.builtin.assert:
+        that:
+          - ansible_distribution in ['Debian', 'Ubuntu']
+          - app_name is string
+          - app_name | trim | length > 0
+          - root_dir is string
+          - root_dir is match('^/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$')
+          - (nginx_port | string) is match('^[0-9]+$')
+          - nginx_port | int >= 1
+          - nginx_port | int <= 65535
+        fail_msg: "Нужны Debian/Ubuntu, название, абсолютный путь без пробелов и порт 1–65535."
+
+    - name: Установить Nginx
+      ansible.builtin.apt:
+        name: nginx
+        state: present
+      register: nginx_install
+
+    - name: Создать каталог сайта
+      ansible.builtin.file:
+        path: "{{ root_dir }}"
+        state: directory
+        owner: www-data
+        group: www-data
+        mode: "0755"
+      register: site_directory
+
+    - name: Сформировать HTML-страницу
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/index.html.j2"
+        dest: "{{ root_dir }}/index.html"
+        owner: www-data
+        group: www-data
+        mode: "0644"
+      when: not ansible_check_mode or not site_directory.changed
+
+    - name: Сформировать полный конфиг Nginx
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/templates/nginx.conf.j2"
+        dest: /etc/nginx/nginx.conf
+        owner: root
+        group: root
+        mode: "0644"
+        backup: true
+        validate: "/usr/sbin/nginx -t -c %s"
+      when: not ansible_check_mode or not nginx_install.changed
+
+    - name: Включить и запустить Nginx
+      ansible.builtin.service:
+        name: nginx
+        enabled: true
+        state: started
+      when: not ansible_check_mode
+
+    - name: Проверить установленную конфигурацию Nginx
+      ansible.builtin.command: /usr/sbin/nginx -t
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Перечитать конфигурацию Nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+      when: not ansible_check_mode
